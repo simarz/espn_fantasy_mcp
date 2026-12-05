@@ -5,6 +5,8 @@ from datetime import datetime, timedelta, timezone
 
 from dotenv import load_dotenv
 from espn_api.basketball import League
+from espn_api.basketball.constant import POSITION_MAP
+from espn_api.basketball.player import Player
 from espn_api.requests.espn_requests import ESPNAccessDenied
 
 load_dotenv()
@@ -64,6 +66,45 @@ def day_label(league: League, day: int) -> str:
             tip = datetime.fromtimestamp(games[str(day)][0]["date"] / 1000, timezone.utc) - timedelta(hours=6)
             return tip.strftime("%a %b %d")
     return f"day {day}"
+
+
+def free_agents(league: League, position: str | None = None, size: int = 200) -> list[Player]:
+    """Free agents and waiver players, most rostered first.
+
+    espn_api's own free_agents() drops schedules, % rostered and waiver status, so this fetches them itself.
+    """
+    filters = {"players": {
+        "filterStatus": {"value": ["FREEAGENT", "WAIVERS"]},
+        "filterSlotIds": {"value": [POSITION_MAP[position]] if position else []},
+        "limit": size,
+        "sortPercOwned": {"sortPriority": 1, "sortAsc": False},
+    }}
+    data = league.espn_request.league_get(
+        params={"view": "kona_player_info", "scoringPeriodId": league.scoringPeriodId},
+        headers={"x-fantasy-filter": json.dumps(filters)},
+    )
+    players = []
+    for raw in data["players"]:
+        p = Player(raw, league.year, league.pro_schedule)
+        p.rostered_pct = round(raw["player"].get("ownership", {}).get("percentOwned", 0), 1)
+        p.on_waivers = raw.get("status") == "WAIVERS"
+        players.append(p)
+    return players
+
+
+def adds_left(league: League, me, week_end: int) -> int:
+    """Adds left this matchup week."""
+    data = league.espn_request.league_get(params={"view": ["mSettings", "mTeam"]})
+    acq = data["settings"]["acquisitionSettings"]
+    # shortcut: assumes the league has a weekly add limit (-1 = unlimited isn't handled); fine for this league.
+    limit = acq["matchupAcquisitionLimit"]
+    if acq.get("matchupLimitPerScoringPeriod"):
+        # The limit is per day of the matchup week: 1 x 7 days = 7 adds.
+        start = min((int(d) for d in league.matchup_ids.get(league.currentMatchupPeriod, [])), default=league.scoringPeriodId)
+        limit *= week_end - start + 1
+    counter = next(t for t in data["teams"] if t["id"] == me.team_id)["transactionCounter"]
+    used = counter.get("matchupAcquisitionTotals", {}).get(str(league.currentMatchupPeriod), 0)
+    return max(int(limit - used), 0)
 
 
 if __name__ == "__main__":

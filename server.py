@@ -3,8 +3,10 @@ from typing import Literal
 
 from mcp.server.fastmcp import FastMCP
 
-from league import day_label, days_left, load_league, my_matchup, my_team, nba_games
-from logic import counts, effective_games, playing_per_day
+from league import adds_left, day_label, days_left, free_agents, load_league, my_matchup, my_team, nba_games
+from logic import best_swaps, counts, effective_games, form_avg, playing_per_day
+
+Position = Literal["PG", "SG", "SF", "PF", "C", "G", "F"]
 
 mcp = FastMCP("espn-fantasy")
 
@@ -26,6 +28,11 @@ def _by_avg(roster) -> list:
 
 def _games(p, days: list[int]) -> list[int]:
     return [d for d in days if str(d) in p.schedule]
+
+
+def _b2b(p, game_days: list[int]) -> list[int]:
+    """Days that are the second night of a back-to-back (stars often rest)."""
+    return [d for d in game_days if str(d - 1) in p.schedule]
 
 
 def _opponent(league, me):
@@ -83,7 +90,8 @@ def get_week_schedule(team: Literal["mine", "opponent"] = "mine", players: list[
     result = {
         "days": [{"date": labels[d], "nba_games": nba_games(league, d)} for d in days],
         "players": [
-            {**_player(p), "counts": counts(p), "games_left": len(g), "game_days": [labels[d] for d in g]}
+            {**_player(p), "counts": counts(p), "games_left": len(g), "game_days": [labels[d] for d in g],
+             "b2b_second_nights": [labels[d] for d in _b2b(p, g)]}
             for p in _by_avg(roster)
             for g in [_games(p, days)]
         ],
@@ -116,6 +124,94 @@ def compare_games_left() -> dict:
             {"date": day_label(league, d), "mine": my_day[d], "opponent": their_day[d], "nba_games": nba_games(league, d)}
             for d in days
         ],
+    }
+
+
+@mcp.tool()
+def search_free_agents(
+    position: Position | None = None, min_avg: float = 0, min_games_left: int = 0, limit: int = 25
+) -> list[dict]:
+    """Free agents (and waiver players) sorted by season avg fantasy points.
+
+    Each has games left this week and on which days, injury status, % rostered, form_avg
+    (60% last 15 days + 40% season) and on_waivers (can't be added until waivers clear).
+    """
+    league = load_league()
+    days = days_left(league)
+    labels = {d: day_label(league, d) for d in days}
+    out = []
+    for p in _by_avg(free_agents(league, position)):
+        g = _games(p, days)
+        if p.avg_points >= min_avg and len(g) >= min_games_left:
+            out.append({
+                "name": p.name, "team": p.proTeam, "position": p.position, "injury": p.injuryStatus,
+                "avg": round(p.avg_points, 1), "form_avg": form_avg(p), "rostered_pct": p.rostered_pct,
+                "on_waivers": p.on_waivers, "games_left": len(g), "game_days": [labels[d] for d in g],
+            })
+    return out[:limit]
+
+
+@mcp.tool()
+def get_player(name: str) -> dict:
+    """One player (any team or free agent): last 10 games (FPTS, minutes), injury news, games left this week.
+
+    `name` must be the exact full name as ESPN spells it.
+    """
+    league = load_league()
+    p = league.player_info(name=name, include_news=True)
+    if p is None:
+        raise ValueError(f"No player named {name!r}. Use the exact full name as ESPN spells it.")
+    days = days_left(league)
+    g = _games(p, days)
+    log = sorted((int(k), v) for k, v in p.stats.items() if k.isdigit())[-10:]
+    return {
+        **_player(p),
+        "form_avg": form_avg(p),
+        "expected_return": str(p.expected_return_date) if p.expected_return_date else None,
+        "news": [n["headline"] for n in p.news[:3]],
+        "last_10_games": [
+            {"date": day_label(league, d), "opp": s["team"], "fpts": s["applied_total"], "min": (s.get("total") or {}).get("MIN")}
+            for d, s in reversed(log)
+        ],
+        "games_left": [
+            {"date": day_label(league, d), "opp": p.schedule[str(d)]["team"], "b2b_second_night": d in _b2b(p, g)}
+            for d in g
+        ],
+    }
+
+
+@mcp.tool()
+def suggest_streams(max_adds: int | None = None) -> dict:
+    """Ranked drop/pickup moves for the rest of this matchup week, best first, applied in order.
+
+    Expected gain counts only games that would start (10 per day, best form_avg first), so open slots matter.
+    It covers this week only: weigh drop_season_avg before dropping someone for a one-game stream.
+    Guardrails: my top 6 by season avg are never dropped; OUT players are IR candidates, not drops;
+    waiver players are skipped (they won't clear in time). Uses at most max_adds or the adds left this week.
+    """
+    league = load_league()
+    me = my_team(league)
+    days = days_left(league)
+    labels = {d: day_label(league, d) for d in days}
+    left = adds_left(league, me, days[-1])
+    protected = {p.name for p in _by_avg(me.roster)[:6]}
+    active = [p for p in me.roster if counts(p)]
+    roster = {p.name: (form_avg(p), _games(p, days)) for p in active}
+    drops = [p.name for p in active if p.name not in protected]
+    season_avg = {p.name: round(p.avg_points, 1) for p in active}
+    fas = {p.name: p for p in free_agents(league) if counts(p) and not p.on_waivers}
+    pickups = {n: (form_avg(p), g) for n, p in fas.items() for g in [_games(p, days)] if g}
+    moves = best_swaps(roster, drops, pickups, left if max_adds is None else min(max_adds, left))
+    for m in moves:
+        p = fas[m["pickup"]]
+        g = pickups[m["pickup"]][1]
+        m |= {"drop_season_avg": season_avg[m["drop"]], "pickup_form_avg": form_avg(p), "pickup_days": [labels[d] for d in g],
+              "pickup_b2b_second_nights": [labels[d] for d in _b2b(p, g)]}
+    return {
+        "adds_left": left,
+        "moves": moves,
+        "ir_candidates": [p.name for p in me.roster if p.injuryStatus == "OUT" and p.lineupSlot != "IR"],
+        "protected": sorted(protected),
     }
 
 
