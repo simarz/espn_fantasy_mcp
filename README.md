@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo.svg" alt="hoopsmcp" width="240"></p>
+<p align="center"><img src="assets/logo.svg" alt="fantasyMCP" width="240"></p>
 
 # ESPN Fantasy Basketball MCP
 
