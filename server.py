@@ -1,6 +1,7 @@
 """MCP tool definitions. All ESPN access stays in league.py, schedule math in logic.py."""
 import os
 import re
+from datetime import datetime
 from typing import Literal
 
 import uvicorn
@@ -8,9 +9,12 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
 from league import (
-    adds_left, day_label, days_left, free_agents, load_league, my_matchup, my_team, nba_games, starter_slots,
+    adds_left, day_label, days_left, free_agents, game_logs, load_league, my_matchup, my_team, nba_games, starter_slots,
 )
-from logic import best_swaps, counts, effective_games, form_avg, playing_per_day
+from logic import (
+    best_swaps, counts, effective_games, form_avg, game_sd, keepers, long_term, playing_per_day, replacement_level, starts,
+    win_probability,
+)
 
 Position = Literal["PG", "SG", "SF", "PF", "C", "G", "F"]
 
@@ -34,6 +38,36 @@ def _by_avg(roster) -> list:
 
 def _games(p, days: list[int]) -> list[int]:
     return [d for d in days if str(d) in p.schedule]
+
+
+def _games_ahead(p, days: list[int]) -> list[int]:
+    """Games left that haven't tipped off (today's live or finished games are already in the score)."""
+    now = datetime.now()  # naive local time, same as espn_api's schedule dates
+    return [d for d in _games(p, days) if p.schedule[str(d)]["date"] > now]
+
+
+def _scoreboard(league, me):
+    """(opponent, my score, opponent score) for this matchup week."""
+    m = my_matchup(league, me)
+    if m is None:
+        raise ValueError("No opponent this week (bye or off-season).")
+    box, opp = m
+    home = box.home_team is me
+    return opp, (box.home_score if home else box.away_score), (box.away_score if home else box.home_score)
+
+
+def _project(players, days: list[int], slots, logs: dict) -> tuple[float, float]:
+    """(expected points left, variance): the best lineup by form_avg starts each day; spread from each game log."""
+    players = [p for p in players if counts(p)]
+    lines = [(form_avg(p), _games_ahead(p, days), p.eligibleSlots) for p in players]
+    started = starts(lines, slots)
+    mean = sum(lines[i][0] for i in started)
+    var = sum(game_sd(logs.get(players[i].playerId, []), players[i].avg_points) ** 2 for i in started)
+    return mean, var
+
+
+def _logs(league, *teams) -> dict:
+    return game_logs(league, tuple(sorted(p.playerId for t in teams for p in t)))
 
 
 def _b2b(p, game_days: list[int]) -> list[int]:
@@ -109,23 +143,23 @@ def get_week_schedule(team: Literal["mine", "opponent"] = "mine", players: list[
 
 @mcp.tool()
 def compare_games_left() -> dict:
-    """My effective games left vs my opponent's after the daily starter cap
-    (the league's starting lineup slots), plus the gap.
+    """My effective games left vs my opponent's after the daily starter cap, plus the gap.
 
-    OUT and IR players don't count; DTD players do. `by_day` shows raw players with a game,
-    so days under `starter_slots` are open slots to stream into.
+    Effective games fill the league's starting slots by position (`starter_slots`), so three centers can't all
+    start in a lineup with one C slot. OUT and IR players don't count; DTD players do. `by_day` shows raw players
+    with a game, so days with fewer than len(starter_slots) are open slots to stream into.
     """
     league = load_league()
     me = my_team(league)
     opp = _opponent(league, me)
     days = days_left(league)
-    mine = {p.name: _games(p, days) for p in me.roster if counts(p)}
-    theirs = {p.name: _games(p, days) for p in opp.roster if counts(p)}
-    my_day, their_day = playing_per_day(mine), playing_per_day(theirs)
     slots = starter_slots(league)
-    my_eff, their_eff = effective_games(mine, slots), effective_games(theirs, slots)
+    lines = lambda team: [(p.avg_points, _games(p, days), p.eligibleSlots) for p in team.roster if counts(p)]
+    per_day = lambda team: playing_per_day({p.name: _games(p, days) for p in team.roster if counts(p)})
+    my_day, their_day = per_day(me), per_day(opp)
+    my_eff, their_eff = effective_games(lines(me), slots), effective_games(lines(opp), slots)
     return {
-        "starter_slots": slots,
+        "starter_slots": list(slots),
         "my_effective_games": my_eff,
         "opponent_effective_games": their_eff,
         "gap": my_eff - their_eff,
@@ -190,38 +224,116 @@ def get_player(name: str) -> dict:
 
 
 @mcp.tool()
-def suggest_streams(max_adds: int | None = None) -> dict:
+def predict_matchup() -> dict:
+    """Projected final scores and my win probability for this matchup.
+
+    Projection: current score + form_avg for every game left that hasn't tipped off, starting the best lineup
+    each day that fits the league's slots by position. Win probability uses each starter's game-to-game spread
+    (last 20 games played). Assumes both teams set their best lineup daily; OUT and IR players don't play, DTD do.
+    """
+    league = load_league()
+    me = my_team(league)
+    opp, my_score, opp_score = _scoreboard(league, me)
+    days, slots = days_left(league), starter_slots(league)
+    logs = _logs(league, me.roster, opp.roster)
+    my_left, my_var = _project(me.roster, days, slots, logs)
+    opp_left, opp_var = _project(opp.roster, days, slots, logs)
+    return {
+        "my_team": me.team_name,
+        "opponent": opp.team_name,
+        "my_score": my_score,
+        "opponent_score": opp_score,
+        "my_points_left": round(my_left, 1),
+        "opponent_points_left": round(opp_left, 1),
+        "my_projected_final": round(my_score + my_left, 1),
+        "opponent_projected_final": round(opp_score + opp_left, 1),
+        "win_probability": round(win_probability(my_score + my_left - opp_score - opp_left, my_var + opp_var), 2),
+        "days_left": len(days),
+    }
+
+
+@mcp.tool()
+def suggest_streams(max_adds: int | None = None, keep: list[str] | None = None) -> dict:
     """Ranked drop/pickup moves for the rest of this matchup week, best first, applied in order.
 
-    Expected gain counts only games that would start (starter slots per day, best form_avg first), so open slots matter.
-    It covers this week only: weigh drop_season_avg before dropping someone for a one-game stream.
-    Guardrails: my top 6 by season avg are never dropped; OUT players are IR candidates, not drops;
-    waiver players are skipped (they won't clear in time). Uses at most max_adds or the adds left this week.
+    Expected gain counts only games not yet tipped off that would start: each day the best lineup by form_avg
+    that fits the league's slots by position, so open slots a pickup can fill matter. `win_probability_after`
+    is my win chance after that move and all moves before it (null on a bye).
+    Guardrails: never drops a keeper (`protected`): my top 6 by long-term value (the better of season avg and
+    ESPN's projection, which prices in role and usage), anyone above `replacement_level` (the long-term value of
+    the 10th-best available free agent), and names in `keep` (exact names; pass players the user wants to hold, e.g. returning from injury).
+    OUT players are IR candidates, not drops; waiver players are skipped (they won't clear in time).
+    Uses at most max_adds or the adds left this week.
     """
     league = load_league()
     me = my_team(league)
     days = days_left(league)
+    slots = starter_slots(league)
     labels = {d: day_label(league, d) for d in days}
     left = adds_left(league, me, days[-1])
-    protected = {p.name for p in _by_avg(me.roster)[:6]}
-    active = [p for p in me.roster if counts(p)]
-    roster = {p.name: (form_avg(p), _games(p, days)) for p in active}
-    drops = [p.name for p in active if p.name not in protected]
-    season_avg = {p.name: round(p.avg_points, 1) for p in active}
     fas = {p.name: p for p in free_agents(league) if counts(p) and not p.on_waivers}
-    pickups = {n: (form_avg(p), g) for n, p in fas.items() for g in [_games(p, days)] if g}
+    replacement = replacement_level(fas.values())
+    protected = keepers(me.roster, replacement, keep or ())
+    active = [p for p in me.roster if counts(p)]
+    roster = {p.name: (form_avg(p), _games_ahead(p, days), p.eligibleSlots) for p in active}
+    drops = [p.name for p in active if p.name not in protected]
+    by_name = {p.name: p for p in active}
+    pickups = {n: (form_avg(p), g, p.eligibleSlots) for n, p in fas.items() for g in [_games_ahead(p, days)] if g}
     budget = min((n for n in (max_adds, left) if n is not None), default=len(drops))  # left None = no weekly limit
-    moves = best_swaps(roster, drops, pickups, budget, starter_slots(league))
+    moves = best_swaps(roster, drops, pickups, budget, slots)
+
+    win_after = lambda team: None
+    if moves and my_matchup(league, me):
+        opp, my_score, opp_score = _scoreboard(league, me)
+        logs = _logs(league, me.roster, opp.roster, [fas[m["pickup"]] for m in moves])
+        opp_left, opp_var = _project(opp.roster, days, slots, logs)
+
+        def win_after(team):
+            mine, var = _project(team, days, slots, logs)
+            return round(win_probability(my_score + mine - opp_score - opp_left, var + opp_var), 2)
+
+    team = list(me.roster)
     for m in moves:
         p = fas[m["pickup"]]
         g = pickups[m["pickup"]][1]
-        m |= {"drop_season_avg": season_avg[m["drop"]], "pickup_form_avg": form_avg(p), "pickup_days": [labels[d] for d in g],
-              "pickup_b2b_second_nights": [labels[d] for d in _b2b(p, g)]}
+        team = [q for q in team if q.name != m["drop"]] + [p]
+        d = by_name[m["drop"]]
+        m |= {"drop_season_avg": round(d.avg_points, 1), "drop_long_term": long_term(d),
+              "pickup_form_avg": form_avg(p), "pickup_long_term": long_term(p), "pickup_days": [labels[d] for d in g],
+              "pickup_b2b_second_nights": [labels[d] for d in _b2b(p, g)], "win_probability_after": win_after(team)}
     return {
         "adds_left": left,
         "moves": moves,
         "ir_candidates": [p.name for p in me.roster if p.injuryStatus == "OUT" and p.lineupSlot != "IR"],
         "protected": sorted(protected),
+        "replacement_level": replacement,
+    }
+
+
+@mcp.tool()
+def week_outlook(keep: list[str] | None = None) -> dict:
+    """Matchup preview for planning the week: best at the start of a matchup week, works any day.
+
+    Combines predict_matchup, compare_games_left and suggest_streams (each move shows my win probability after it),
+    plus `light_week`: my non-keepers with 1 or fewer games left, the usual drops for someone with more games.
+    `keep` works as in suggest_streams. Summarize: likely result, where the games gap comes from, and the moves
+    worth making.
+    """
+    league = load_league()
+    me = my_team(league)
+    days = days_left(league)
+    streams = suggest_streams(keep=keep)
+    protected = set(streams["protected"])
+    return {
+        "prediction": predict_matchup(),
+        "games": compare_games_left(),
+        "streams": streams,
+        "light_week": [
+            {"name": p.name, "season_avg": round(p.avg_points, 1), "form_avg": form_avg(p), "long_term": long_term(p),
+             "games_left": len(g)}
+            for p in _by_avg(me.roster) if counts(p) and p.name not in protected
+            for g in [_games_ahead(p, days)] if len(g) <= 1
+        ],
     }
 
 

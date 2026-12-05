@@ -85,11 +85,33 @@ def my_team(league: League):
 
 
 @cached()
-def starter_slots(league: League) -> int:
-    """Starting lineup slots per day: every lineup slot except bench (12) and IR (13)."""
+def starter_slots(league: League) -> tuple[str, ...]:
+    """Starting lineup slots by position, e.g. ('PG', 'SG', ..., 'UT', 'UT'): every slot except bench (12) and IR (13)."""
     data = league.espn_request.league_get(params={"view": ["mSettings"]})
     counts = data["settings"]["rosterSettings"]["lineupSlotCounts"]
-    return sum(n for slot, n in counts.items() if slot not in ("12", "13"))
+    return tuple(
+        POSITION_MAP[int(slot)] for slot, n in sorted(counts.items(), key=lambda kv: int(kv[0]))
+        if slot not in ("12", "13") for _ in range(n)
+    )
+
+
+@cached()
+def game_logs(league: League, ids: tuple[int, ...]) -> dict[int, list[float]]:
+    """Fantasy points in each game played this season per player id, oldest first. One ESPN call for all of them.
+
+    ESPN lists every team game; ones the player sat out have no minutes and are skipped.
+    """
+    if not ids:
+        return {}
+    found = league.player_info(playerId=list(ids))
+    found = found if isinstance(found, list) else [found] if found else []
+    return {
+        p.playerId: [
+            s["applied_total"] for k in sorted((k for k in p.stats if k.isdigit()), key=int)
+            for s in [p.stats[k]] if (s.get("total") or {}).get("MIN")
+        ]
+        for p in found
+    }
 
 
 @cached()

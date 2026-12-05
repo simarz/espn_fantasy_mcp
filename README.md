@@ -1,7 +1,7 @@
 # ESPN Fantasy Basketball MCP
 
-Lets Claude read your ESPN fantasy basketball **points** league: roster, matchup, games left after the daily starter
-cap, free agents, player lookups and stream suggestions. It's read-only and never changes your roster or lineup.
+Lets Claude read your ESPN fantasy basketball **points** league: roster, matchup, projected score and win probability,
+games left after the daily starter slots, free agents, player lookups and stream suggestions. It's read-only and never changes your roster or lineup.
 
 ## Install (Claude Desktop)
 
@@ -26,10 +26,17 @@ Category leagues aren't supported yet.
 | `get_my_roster` | Your players: NBA team, position, slot, injury status, season avg |
 | `get_matchup` | Opponent, both scores, days left, opponent roster |
 | `get_week_schedule` | Games left per player (yours, your opponent's, or named players) and NBA games per day |
-| `compare_games_left` | Your games left vs your opponent's after the daily starter cap, by day |
+| `compare_games_left` | Your games left vs your opponent's after the daily starter slots (by position), by day |
 | `search_free_agents` | Free agents by avg, with games left, % rostered, recent form, waiver status |
 | `get_player` | Any player's last 10 games, injury news and games left |
-| `suggest_streams` | Ranked drop/pickup moves within your adds left; never drops your top 6 |
+| `predict_matchup` | Projected final scores and your win probability |
+| `suggest_streams` | Ranked drop/pickup moves within your adds left, with win probability after each; never drops players you can't replace off the wire |
+| `week_outlook` | Week preview: prediction, games gap, stream moves and light-week drop candidates |
+
+Projections start the best lineup each day that fits your league's slots by position, using recent form (60% last
+15 days + 40% season). Win probability uses each starter's game-to-game spread over their last 20 games. Drop suggestions skip keepers:
+your top 6 by long-term value (the better of season avg and ESPN's projection, so a slumping lead scorer stays),
+anyone above replacement level (the 10th-best available free agent), and anyone you ask Claude to keep.
 
 ## Development
 
