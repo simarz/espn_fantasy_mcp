@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo.svg" alt="hoopsmcp" width="240"></p>
+
 # ESPN Fantasy Basketball MCP
 
 Lets Claude read your ESPN fantasy basketball **points** league: roster, matchup, projected score and win probability,

@@ -1,12 +1,17 @@
 """MCP tool definitions. All ESPN access stays in league.py, schedule math in logic.py."""
+import base64
 import os
 import re
 from datetime import datetime
+from pathlib import Path
 from typing import Literal
 
 import uvicorn
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import Icon
+from starlette.requests import Request
+from starlette.responses import Response
 
 from league import (
     adds_left, day_label, days_left, free_agents, game_logs, ir_open, load_league, my_matchup, my_team, nba_games,
@@ -19,7 +24,16 @@ from logic import (
 
 Position = Literal["PG", "SG", "SF", "PF", "C", "G", "F"]
 
-mcp = FastMCP("espn-fantasy")
+ICON = Path(__file__).parent / "icon.png"
+mcp = FastMCP("espn-fantasy", icons=[Icon(
+    src="data:image/png;base64," + base64.b64encode(ICON.read_bytes()).decode(), mimeType="image/png", sizes=["512x512"],
+)])
+
+
+@mcp.custom_route("/favicon.ico", methods=["GET"])
+async def favicon(request: Request) -> Response:
+    """Public on purpose (it's just the logo): clients that show a connector's site icon look here."""
+    return Response(ICON.read_bytes(), media_type="image/png")
 
 
 def _player(p) -> dict:

@@ -5,6 +5,7 @@
   "version": "0.1.0",
   "description": "Read-only tools for your ESPN fantasy basketball points league: roster, matchup, games left, free agents and stream suggestions.",
   "long_description": "Lets Claude read your ESPN fantasy basketball points league. It never changes your roster or lineup. Your cookies stay on this computer and are only sent to ESPN.",
+  "icon": "icon.png",
   "author": { "name": "simarz" },
   "repository": { "type": "git", "url": "https://github.com/simarz/espn_fantasy_mcp" },
   "server": {

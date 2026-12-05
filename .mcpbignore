@@ -11,3 +11,4 @@ requirements.txt
 CLAUDE.md
 .gitignore
 .mcpbignore
+assets/
