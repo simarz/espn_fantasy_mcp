@@ -1,6 +1,9 @@
 """All ESPN access lives here."""
+import functools
 import json
 import os
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 from dotenv import load_dotenv
@@ -11,7 +14,33 @@ from espn_api.requests.espn_requests import ESPNAccessDenied
 
 load_dotenv()
 
+CACHE_SECONDS = 600
 
+
+def cached(seconds: float = CACHE_SECONDS):
+    """Remember results per arguments for `seconds`, so a burst of questions doesn't hammer ESPN.
+
+    Results from a cached League are keyed on that League object, so they expire with it.
+    """
+    def wrap(fn):
+        store, lock = {}, threading.Lock()
+
+        @functools.wraps(fn)
+        def inner(*args, **kwargs):
+            key = (args, tuple(sorted(kwargs.items())))
+            with lock:  # also stops two calls fetching the same thing at once
+                now = time.monotonic()
+                for k in [k for k, (t, _) in store.items() if now - t >= seconds]:
+                    del store[k]  # drop expired entries so old League objects can be freed
+                if key not in store:
+                    store[key] = (now, fn(*args, **kwargs))
+                return store[key][1]
+
+        return inner
+    return wrap
+
+
+@cached()
 def load_league() -> League:
     try:
         return League(
@@ -29,6 +58,7 @@ def my_team(league: League):
     return next(t for t in league.teams if t.team_id == team_id)
 
 
+@cached()
 def my_matchup(league: League, me):
     """(box score, opponent team) for the current matchup week, or None on a bye."""
     box = next((b for b in league.box_scores() if me in (b.home_team, b.away_team)), None)
@@ -47,6 +77,7 @@ def _in_matchup(league: League, day: int, matchup_period: int) -> bool:
     return any("rosterForCurrentScoringPeriod" in m.get("home", {}) for m in data["schedule"])
 
 
+@cached()
 def days_left(league: League) -> list[int]:
     """Scoring periods (one per day) from today through the last day of the current matchup week."""
     days = [league.scoringPeriodId]
@@ -68,6 +99,7 @@ def day_label(league: League, day: int) -> str:
     return f"day {day}"
 
 
+@cached()
 def free_agents(league: League, position: str | None = None, size: int = 200) -> list[Player]:
     """Free agents and waiver players, most rostered first.
 
@@ -92,6 +124,7 @@ def free_agents(league: League, position: str | None = None, size: int = 200) ->
     return players
 
 
+@cached()
 def adds_left(league: League, me, week_end: int) -> int:
     """Adds left this matchup week."""
     data = league.espn_request.league_get(params={"view": ["mSettings", "mTeam"]})
