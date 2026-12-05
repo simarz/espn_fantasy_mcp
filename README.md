@@ -53,14 +53,34 @@ Build the extension: `npx @anthropic-ai/mcpb pack . espn-fantasy-basketball.mcpb
 Dependencies are listed in both `pyproject.toml` (used by the extension) and `requirements.txt` (used by Render);
 keep them in sync.
 
-## Personal hosting (Render, for the Claude mobile app)
+## Use it on your phone (host your own copy on Render)
 
-Single-user only: the server runs with one person's cookies.
+The Claude mobile app can't run extensions, so you host your own copy of the server on Render's free plan and add it
+to Claude as a connector. Each copy runs with one person's ESPN cookies, so everyone hosts their own.
 
-1. Make a secret: `python -c "import secrets; print(secrets.token_urlsafe(48))"`
-2. Render → New → Blueprint → this repo. It reads `render.yaml` and asks for `LEAGUE_ID`, `TEAM_ID`, `YEAR`,
-   `ESPN_S2`, `SWID` and `MCP_SECRET` (the value from step 1).
-3. In claude.ai → Settings → Connectors, add `https://<your-service>.onrender.com/mcp/<MCP_SECRET>` with no auth.
+1. **Fork this repo** on GitHub (Fork button, top right).
+2. **Make a secret** for your server's URL: 32+ characters of letters, digits, `-` and `_`. With Python:
+   `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Keep it private.
+3. **Create the service.** Sign in to [Render](https://render.com) with GitHub, then New → Blueprint and pick your
+   fork. Render reads `render.yaml` and asks for:
+   - `LEAGUE_ID`, `ESPN_S2`, `SWID`: same values as in [Install](#install-claude-desktop) step 2.
+   - `MCP_SECRET`: the secret from step 2.
+   - `TEAM_ID` and `YEAR`: optional, leave blank. If Render won't take a blank, use your team ID (the number after
+     `teamId=` in your team's URL) and the season (ESPN names it by the year it ends: 2026-27 is `2027`).
 
-Anyone with the full URL can read your league. If it leaks, change `MCP_SECRET` in Render and update the connector.
-The free plan sleeps when idle, so the first call after a while takes ~30-60s.
+   Wait for the deploy to finish. The logs should end with Uvicorn running.
+4. **Add the connector** in a browser at claude.ai → Settings → Connectors → Add custom connector, with no auth:
+   `https://<your-service>.onrender.com/mcp/<MCP_SECRET>`. Your service address is at the top of its Render page.
+   Opening that address without `/mcp/<MCP_SECRET>` shows "Not Found"; that's expected.
+5. **Use it.** The connector syncs to your account, so it's in the Claude mobile and desktop apps too. Start a new chat
+   and ask "how's my matchup looking?"
+
+Good to know:
+
+- **Keep the full URL private.** Anyone with it can read your league, though not change anything: the tools are read-only.
+  If it leaks, change `MCP_SECRET` in Render (Environment tab) and update the connector.
+- **Cookies expire** every few months. When Claude reports an access error, paste fresh `ESPN_S2` and `SWID` into
+  Render's Environment tab; it redeploys by itself.
+- **Updates:** your fork doesn't get new versions automatically. On GitHub, open your fork and click Sync fork;
+  Render redeploys, and new chats pick up any new tools.
+- **The free plan sleeps** when idle, so the first call after a while takes ~30-60s. If Claude times out, ask again.
