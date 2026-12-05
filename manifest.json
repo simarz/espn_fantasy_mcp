@@ -7,7 +7,7 @@
   "long_description": "Lets Claude read your ESPN fantasy basketball points league. It never changes your roster or lineup. Your cookies stay on this computer and are only sent to ESPN.",
   "icon": "icon.png",
   "author": { "name": "simarz" },
-  "repository": { "type": "git", "url": "https://github.com/simarz/espn_fantasy_mcp" },
+  "repository": { "type": "git", "url": "https://github.com/simarz/fantasy-basketball-mcp" },
   "server": {
     "type": "uv",
     "entry_point": "server.py",
