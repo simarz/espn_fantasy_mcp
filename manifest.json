@@ -2,7 +2,7 @@
   "manifest_version": "0.4",
   "name": "espn-fantasy-basketball",
   "display_name": "ESPN Fantasy Basketball",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Read-only tools for your ESPN fantasy basketball points league: roster, matchup, games left, free agents and stream suggestions.",
   "long_description": "Lets Claude read your ESPN fantasy basketball points league. It never changes your roster or lineup. Your cookies stay on this computer and are only sent to ESPN.",
   "icon": "icon.png",
