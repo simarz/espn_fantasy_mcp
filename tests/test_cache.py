@@ -1,6 +1,9 @@
 import unittest
 
-from league import cached
+from datetime import datetime
+from unittest import mock
+
+from league import cached, season_year, setting
 
 
 class TestCache(unittest.TestCase):
@@ -37,6 +40,18 @@ class TestCache(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 f()
         self.assertEqual(len(calls), 2)
+
+
+class TestSettings(unittest.TestCase):
+    def test_blank_and_unfilled_placeholders_are_unset(self):
+        env = {"A": " 123 ", "B": "", "C": "${user_config.team_id}"}
+        with mock.patch.dict("os.environ", env):
+            self.assertEqual([setting("A"), setting("B"), setting("C"), setting("MISSING")], ["123", None, None, None])
+
+    def test_season_year(self):
+        self.assertEqual(season_year(datetime(2026, 12, 4)), 2027)  # 2026-27 season
+        self.assertEqual(season_year(datetime(2027, 3, 1)), 2027)
+        self.assertEqual(season_year(datetime(2027, 7, 1)), 2028)
 
 
 if __name__ == "__main__":

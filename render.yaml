@@ -8,6 +8,8 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.9
+      - key: MCP_TRANSPORT
+        value: http
       # Secrets: Render asks for these when the Blueprint is created. Never commit them.
       - key: LEAGUE_ID
         sync: false

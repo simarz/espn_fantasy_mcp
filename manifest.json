@@ -1,0 +1,73 @@
+{
+  "manifest_version": "0.4",
+  "name": "espn-fantasy-basketball",
+  "display_name": "ESPN Fantasy Basketball",
+  "version": "0.1.0",
+  "description": "Read-only tools for your ESPN fantasy basketball points league: roster, matchup, games left, free agents and stream suggestions.",
+  "long_description": "Lets Claude read your ESPN fantasy basketball points league. It never changes your roster or lineup. Your cookies stay on this computer and are only sent to ESPN.",
+  "author": { "name": "simarz" },
+  "repository": { "type": "git", "url": "https://github.com/simarz/espn_fantasy_mcp" },
+  "server": {
+    "type": "uv",
+    "entry_point": "server.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": ["run", "--directory", "${__dirname}", "server.py"],
+      "env": {
+        "LEAGUE_ID": "${user_config.league_id}",
+        "ESPN_S2": "${user_config.espn_s2}",
+        "SWID": "${user_config.swid}",
+        "TEAM_ID": "${user_config.team_id}",
+        "YEAR": "${user_config.year}"
+      }
+    }
+  },
+  "user_config": {
+    "league_id": {
+      "type": "string",
+      "title": "League ID",
+      "description": "The number after leagueId= in your league's URL on fantasy.espn.com.",
+      "required": true
+    },
+    "espn_s2": {
+      "type": "string",
+      "title": "espn_s2 cookie",
+      "description": "Private leagues only. On fantasy.espn.com while logged in: DevTools > Application (Chrome) or Storage (Firefox) > Cookies > espn.com > espn_s2. Treat it like a password.",
+      "sensitive": true,
+      "required": false
+    },
+    "swid": {
+      "type": "string",
+      "title": "SWID cookie",
+      "description": "Private leagues only. Same place as espn_s2; copy it with the curly braces. Also used to find your team.",
+      "sensitive": true,
+      "required": false
+    },
+    "team_id": {
+      "type": "string",
+      "title": "Team ID (optional)",
+      "description": "Leave blank to detect it from SWID. Otherwise the number after teamId= in your team's URL.",
+      "required": false
+    },
+    "year": {
+      "type": "string",
+      "title": "Season (optional)",
+      "description": "Leave blank for the current season. ESPN names seasons by the year they end: 2026-27 is 2027.",
+      "required": false
+    }
+  },
+  "tools": [
+    { "name": "get_my_roster", "description": "Your roster with injury status and average fantasy points" },
+    { "name": "get_matchup", "description": "This week's opponent, scores, days left and their roster" },
+    { "name": "get_week_schedule", "description": "Games left per player and NBA games per day" },
+    { "name": "compare_games_left", "description": "Your games left vs your opponent's after the daily starter cap" },
+    { "name": "search_free_agents", "description": "Free agents by average, with games left and % rostered" },
+    { "name": "get_player", "description": "Any player's recent games, injury news and schedule" },
+    { "name": "suggest_streams", "description": "Ranked drop/pickup moves for the rest of the week" }
+  ],
+  "compatibility": {
+    "platforms": ["darwin", "linux", "win32"],
+    "runtimes": { "python": ">=3.10" }
+  },
+  "keywords": ["espn", "fantasy", "basketball", "nba"]
+}

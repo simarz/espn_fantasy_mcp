@@ -7,7 +7,9 @@ import uvicorn
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
-from league import adds_left, day_label, days_left, free_agents, load_league, my_matchup, my_team, nba_games
+from league import (
+    adds_left, day_label, days_left, free_agents, load_league, my_matchup, my_team, nba_games, starter_slots,
+)
 from logic import best_swaps, counts, effective_games, form_avg, playing_per_day
 
 Position = Literal["PG", "SG", "SF", "PF", "C", "G", "F"]
@@ -107,10 +109,11 @@ def get_week_schedule(team: Literal["mine", "opponent"] = "mine", players: list[
 
 @mcp.tool()
 def compare_games_left() -> dict:
-    """My effective games left vs my opponent's after the 10-starter cap each day, plus the gap.
+    """My effective games left vs my opponent's after the daily starter cap
+    (the league's starting lineup slots), plus the gap.
 
     OUT and IR players don't count; DTD players do. `by_day` shows raw players with a game,
-    so days under 10 are open slots to stream into.
+    so days under `starter_slots` are open slots to stream into.
     """
     league = load_league()
     me = my_team(league)
@@ -119,8 +122,10 @@ def compare_games_left() -> dict:
     mine = {p.name: _games(p, days) for p in me.roster if counts(p)}
     theirs = {p.name: _games(p, days) for p in opp.roster if counts(p)}
     my_day, their_day = playing_per_day(mine), playing_per_day(theirs)
-    my_eff, their_eff = effective_games(mine), effective_games(theirs)
+    slots = starter_slots(league)
+    my_eff, their_eff = effective_games(mine, slots), effective_games(theirs, slots)
     return {
+        "starter_slots": slots,
         "my_effective_games": my_eff,
         "opponent_effective_games": their_eff,
         "gap": my_eff - their_eff,
@@ -188,7 +193,7 @@ def get_player(name: str) -> dict:
 def suggest_streams(max_adds: int | None = None) -> dict:
     """Ranked drop/pickup moves for the rest of this matchup week, best first, applied in order.
 
-    Expected gain counts only games that would start (10 per day, best form_avg first), so open slots matter.
+    Expected gain counts only games that would start (starter slots per day, best form_avg first), so open slots matter.
     It covers this week only: weigh drop_season_avg before dropping someone for a one-game stream.
     Guardrails: my top 6 by season avg are never dropped; OUT players are IR candidates, not drops;
     waiver players are skipped (they won't clear in time). Uses at most max_adds or the adds left this week.
@@ -205,7 +210,8 @@ def suggest_streams(max_adds: int | None = None) -> dict:
     season_avg = {p.name: round(p.avg_points, 1) for p in active}
     fas = {p.name: p for p in free_agents(league) if counts(p) and not p.on_waivers}
     pickups = {n: (form_avg(p), g) for n, p in fas.items() for g in [_games(p, days)] if g}
-    moves = best_swaps(roster, drops, pickups, left if max_adds is None else min(max_adds, left))
+    budget = min((n for n in (max_adds, left) if n is not None), default=len(drops))  # left None = no weekly limit
+    moves = best_swaps(roster, drops, pickups, budget, starter_slots(league))
     for m in moves:
         p = fas[m["pickup"]]
         g = pickups[m["pickup"]][1]
@@ -232,7 +238,7 @@ def serve_http(port: int, secret: str) -> None:
 
 
 if __name__ == "__main__":
-    if os.environ.get("PORT"):  # Render (and most hosts) set PORT
-        serve_http(int(os.environ["PORT"]), os.environ.get("MCP_SECRET", ""))
+    if os.environ.get("MCP_TRANSPORT") == "http":  # opt-in, so a stray PORT on a user's machine can't flip modes
+        serve_http(int(os.environ.get("PORT", "8000")), os.environ.get("MCP_SECRET", ""))
     else:
         mcp.run()  # stdio for Claude Code / Claude Desktop

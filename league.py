@@ -42,20 +42,54 @@ def cached(seconds: float = CACHE_SECONDS):
 
 @cached()
 def load_league() -> League:
+    league_id = setting("LEAGUE_ID")
+    if not league_id or not league_id.isdigit():
+        raise RuntimeError("Set your ESPN League ID (the number after leagueId= in your league's URL).")
     try:
-        return League(
-            league_id=int(os.environ["LEAGUE_ID"]),
-            year=int(os.environ["YEAR"]),
-            espn_s2=os.environ["ESPN_S2"],
-            swid=os.environ["SWID"],
+        league = League(
+            league_id=int(league_id),
+            year=int(setting("YEAR") or season_year(datetime.now())),
+            espn_s2=setting("ESPN_S2"),
+            swid=setting("SWID"),
         )
     except ESPNAccessDenied as e:
-        raise RuntimeError("ESPN denied access: re-copy espn_s2 and SWID cookies into .env") from e
+        raise RuntimeError(
+            "ESPN denied access. Private leagues need espn_s2 and SWID; re-copy both cookies from a logged-in "
+            "fantasy.espn.com session into the extension settings (or .env)."
+        ) from e
+    if "POINTS" not in (league.settings.scoring_type or ""):
+        raise RuntimeError(f"Only points leagues are supported; this league scores {league.settings.scoring_type}.")
+    return league
+
+
+def setting(name: str) -> str | None:
+    """An env setting, or None if unset, blank, or an unfilled ${user_config.*} placeholder from the extension."""
+    value = (os.environ.get(name) or "").strip()
+    return None if not value or value.startswith("${") else value
+
+
+def season_year(now: datetime) -> int:
+    """ESPN names a season by the year it ends (2026-27 = 2027); the next season opens on ESPN around June."""
+    return now.year + 1 if now.month >= 7 else now.year
 
 
 def my_team(league: League):
-    team_id = int(os.environ["TEAM_ID"])
-    return next(t for t in league.teams if t.team_id == team_id)
+    """TEAM_ID if set, otherwise the team owned by the SWID cookie's account."""
+    team_id, swid = setting("TEAM_ID"), (setting("SWID") or "").upper()
+    for t in league.teams:
+        if (team_id and str(t.team_id) == team_id) or (
+            not team_id and swid and swid in (o.get("id", "").upper() for o in t.owners)
+        ):
+            return t
+    raise RuntimeError("Couldn't find your team. Set Team ID (the number after teamId= in your team's URL).")
+
+
+@cached()
+def starter_slots(league: League) -> int:
+    """Starting lineup slots per day: every lineup slot except bench (12) and IR (13)."""
+    data = league.espn_request.league_get(params={"view": ["mSettings"]})
+    counts = data["settings"]["rosterSettings"]["lineupSlotCounts"]
+    return sum(n for slot, n in counts.items() if slot not in ("12", "13"))
 
 
 @cached()
@@ -125,12 +159,13 @@ def free_agents(league: League, position: str | None = None, size: int = 200) ->
 
 
 @cached()
-def adds_left(league: League, me, week_end: int) -> int:
-    """Adds left this matchup week."""
+def adds_left(league: League, me, week_end: int) -> int | None:
+    """Adds left this matchup week, or None if the league has no weekly limit."""
     data = league.espn_request.league_get(params={"view": ["mSettings", "mTeam"]})
     acq = data["settings"]["acquisitionSettings"]
-    # shortcut: assumes the league has a weekly add limit (-1 = unlimited isn't handled); fine for this league.
-    limit = acq["matchupAcquisitionLimit"]
+    limit = acq.get("matchupAcquisitionLimit", -1)
+    if limit is None or limit < 0:
+        return None
     if acq.get("matchupLimitPerScoringPeriod"):
         # The limit is per day of the matchup week: 1 x 7 days = 7 adds.
         start = min((int(d) for d in league.matchup_ids.get(league.currentMatchupPeriod, [])), default=league.scoringPeriodId)
