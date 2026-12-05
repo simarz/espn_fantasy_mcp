@@ -9,7 +9,8 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
 from league import (
-    adds_left, day_label, days_left, free_agents, game_logs, load_league, my_matchup, my_team, nba_games, starter_slots,
+    adds_left, day_label, days_left, free_agents, game_logs, ir_open, load_league, my_matchup, my_team, nba_games,
+    slot_counts, starter_slots,
 )
 from logic import (
     all_play, best_swaps, counts, effective_games, form_avg, game_sd, keepers, long_term, playing_per_day, replacement_level,
@@ -83,9 +84,15 @@ def _opponent(league, me):
 
 
 @mcp.tool()
-def get_my_roster() -> list[dict]:
-    """My roster: NBA team, position, lineup slot, injury status, season avg fantasy points. Sorted by avg."""
-    return [_player(p) for p in _by_avg(my_team(load_league()).roster)]
+def get_my_roster() -> dict:
+    """My roster: NBA team, position, lineup slot, injury status, season avg fantasy points, sorted by avg.
+
+    `slots` is the league's roster slots by position (BE = bench, IR = injured reserve); `ir_open` is how many
+    IR slots I have free.
+    """
+    league = load_league()
+    me = my_team(league)
+    return {"slots": slot_counts(league), "ir_open": ir_open(league, me), "players": [_player(p) for p in _by_avg(me.roster)]}
 
 
 @mcp.tool()
@@ -343,7 +350,8 @@ def suggest_streams(max_adds: int | None = None, keep: list[str] | None = None) 
     Guardrails: never drops a keeper (`protected`): my top 6 by long-term value (the better of season avg and
     ESPN's projection, which prices in role and usage), anyone above `replacement_level` (the long-term value of
     the 10th-best available free agent), and names in `keep` (exact names; pass players the user wants to hold, e.g. returning from injury).
-    OUT players are IR candidates, not drops; waiver players are skipped (they won't clear in time).
+    OUT players are IR candidates, not drops, but only `ir_open` of them fit on IR; with IR full, moving one there
+    means activating whoever holds the slot. Waiver players are skipped (they won't clear in time).
     Uses at most max_adds or the adds left this week.
     """
     league = load_league()
@@ -386,6 +394,7 @@ def suggest_streams(max_adds: int | None = None, keep: list[str] | None = None) 
         "adds_left": left,
         "moves": moves,
         "ir_candidates": [p.name for p in me.roster if p.injuryStatus == "OUT" and p.lineupSlot != "IR"],
+        "ir_open": ir_open(league, me),
         "protected": sorted(protected),
         "replacement_level": replacement,
     }

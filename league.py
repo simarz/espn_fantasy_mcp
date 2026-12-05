@@ -85,14 +85,20 @@ def my_team(league: League):
 
 
 @cached()
-def starter_slots(league: League) -> tuple[str, ...]:
-    """Starting lineup slots by position, e.g. ('PG', 'SG', ..., 'UT', 'UT'): every slot except bench (12) and IR (13)."""
+def slot_counts(league: League) -> dict[str, int]:
+    """Roster slots the league uses, in ESPN's order, e.g. {'PG': 1, ..., 'UT': 3, 'BE': 3, 'IR': 1}."""
     data = league.espn_request.league_get(params={"view": ["mSettings"]})
     counts = data["settings"]["rosterSettings"]["lineupSlotCounts"]
-    return tuple(
-        POSITION_MAP[int(slot)] for slot, n in sorted(counts.items(), key=lambda kv: int(kv[0]))
-        if slot not in ("12", "13") for _ in range(n)
-    )
+    return {POSITION_MAP[int(slot)]: n for slot, n in sorted(counts.items(), key=lambda kv: int(kv[0])) if n}
+
+
+def starter_slots(league: League) -> tuple[str, ...]:
+    """Starting lineup slots by position, e.g. ('PG', 'SG', ..., 'UT', 'UT'): every slot except bench and IR."""
+    return tuple(pos for pos, n in slot_counts(league).items() if pos not in ("BE", "IR") for _ in range(n))
+
+
+def ir_open(league: League, team) -> int:
+    return max(slot_counts(league).get("IR", 0) - sum(p.lineupSlot == "IR" for p in team.roster), 0)
 
 
 @cached()

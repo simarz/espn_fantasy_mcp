@@ -23,7 +23,7 @@ Category leagues aren't supported yet.
 
 | Tool | What it returns |
 | --- | --- |
-| `get_my_roster` | Your players: NBA team, position, slot, injury status, season avg |
+| `get_my_roster` | Your players: NBA team, position, slot, injury status, season avg; the league's roster slots and your open IR slots |
 | `get_matchup` | Opponent, both scores, days left, opponent roster |
 | `get_standings` | Standings and playoff format (teams, last regular-season week, tiebreaker); per team: record, weekly scores, all-play record, current roster strength and remaining opponents |
 | `get_team` | Any team's roster with injury status, season avg, recent form and long-term value |
