@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 
 from logic import (
-    best_lineup, best_swaps, counts, effective_games, form_avg, game_sd, keepers, long_term, playing_per_day,
+    all_play, best_lineup, best_swaps, counts, effective_games, form_avg, game_sd, keepers, long_term, playing_per_day,
     replacement_level, roster_strength, week_points, win_probability,
 )
 
@@ -83,6 +83,12 @@ class TestLogic(unittest.TestCase):
         roster = [p(f"star{i}", 40.0) for i in range(6)] + [p("slump", 27.0, 37.0), p("filler", 20.0), p("hold", 18.0)]
         # star0-5: top 6. slump: 37 long-term is above replacement. hold: named. filler: replaceable.
         self.assertEqual(keepers(roster, 26.0, ["hold"]), {f"star{i}" for i in range(6)} | {"slump", "hold"})
+
+    def test_all_play(self):
+        # c has an extra (unfinished) week that must be ignored.
+        scores = {"a": [100, 90], "b": [80, 90], "c": [120, 70, 999]}
+        # Week 1: c > a > b. Week 2: a = b > c.
+        self.assertEqual(all_play(scores), {"a": (2, 1, 1), "b": (1, 2, 1), "c": (2, 2, 0)})
 
     def test_roster_strength_skips_injured_and_fits_slots(self):
         p = lambda avg, slots, inj="ACTIVE": SimpleNamespace(

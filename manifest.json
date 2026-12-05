@@ -59,7 +59,8 @@
   "tools": [
     { "name": "get_my_roster", "description": "Your roster with injury status and average fantasy points" },
     { "name": "get_matchup", "description": "This week's opponent, scores, days left and their roster" },
-    { "name": "get_standings", "description": "Standings, every team's weekly scores and roster strength, your season so far" },
+    { "name": "get_standings", "description": "Standings, playoff format, weekly scores, all-play records, roster strength and remaining schedules" },
+    { "name": "get_team", "description": "Any team's roster with injuries, form and long-term value" },
     { "name": "get_week_schedule", "description": "Games left per player and NBA games per day" },
     { "name": "compare_games_left", "description": "Your games left vs your opponent's after the daily starter slots" },
     { "name": "search_free_agents", "description": "Free agents by average, with games left and % rostered" },

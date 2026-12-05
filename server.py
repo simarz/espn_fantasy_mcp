@@ -12,7 +12,7 @@ from league import (
     adds_left, day_label, days_left, free_agents, game_logs, load_league, my_matchup, my_team, nba_games, starter_slots,
 )
 from logic import (
-    best_swaps, counts, effective_games, form_avg, game_sd, keepers, long_term, playing_per_day, replacement_level,
+    all_play, best_swaps, counts, effective_games, form_avg, game_sd, keepers, long_term, playing_per_day, replacement_level,
     roster_strength, starts, win_probability,
 )
 
@@ -122,46 +122,70 @@ def _results(team) -> list[dict]:
     return out
 
 
+def _record(t) -> str:
+    return f"{t.wins}-{t.losses}-{t.ties}"
+
+
 @mcp.tool()
 def get_standings() -> dict:
-    """League standings and season so far, for season recaps and championship or playoff predictions.
+    """League standings, playoff format and season so far, for season recaps and championship or playoff predictions.
 
     Per team: seed, record, points for/against, avg points per decided week, W/L/T string and weekly scores in
-    order, and roster_strength (points the best healthy lineup scores by long-term value on a day everyone plays:
-    who is strong now, after trades and injuries that past scores lag). `my_season` lists my decided matchups
-    and the opponents left on my schedule (the first is this week). To predict a champion, weigh avg_per_week
-    against roster_strength, with the top `playoff_teams` seeds making the playoffs.
+    order (trend), all_play record (W-L-T had it played every team every week: a record well above it is luck),
+    roster_strength (points the best healthy lineup scores by long-term value on a day everyone plays: who is
+    strong now, after trades and injuries that past scores lag) and remaining regular-season opponents (the first
+    is this week). Use get_team for a contender's roster and injuries. To predict a champion, weigh avg_per_week,
+    all_play and roster_strength, and who has an easy finish to climb into the top `playoff_teams` seeds.
     """
     league = load_league()
     me = my_team(league)
     slots = starter_slots(league)
     s = league.settings
-    standings = []
-    for t in league.standings():
-        decided = [r for r in _results(t) if r["result"]]
-        standings.append({
-            "seed": t.standing, "team": t.team_name, "mine": t is me,
-            "record": f"{t.wins}-{t.losses}-{t.ties}",
-            "points_for": t.points_for, "points_against": t.points_against,
-            "avg_per_week": round(t.points_for / len(decided), 1) if decided else 0,
-            "results": "".join(r["result"] for r in decided),
-            "weekly_scores": [r["score"] for r in decided],
-            "roster_strength": roster_strength(t.roster, slots),
-        })
-    records = {t.team_name: f"{t.wins}-{t.losses}-{t.ties}" for t in league.teams}
-    mine = _results(me)
+    results = {t.team_name: _results(t)[:s.reg_season_count] for t in league.teams}
+    decided = {n: [r for r in rs if r["result"]] for n, rs in results.items()}
+    ap = all_play({n: [r["score"] for r in rs] for n, rs in decided.items()})
+    weeks = s._raw_schedule_settings.get("matchupPeriods", {})  # every matchup week, playoffs included
     return {
         "league": s.name,
         "current_week": league.currentMatchupPeriod,
-        "regular_season_weeks": s.reg_season_count,
-        "playoff_teams": s.playoff_team_count,
-        "median_scoring": s.median_scoring,  # an extra W/L each week for beating the league median
-        "standings": standings,
-        "my_season": {
-            "played": [r for r in mine if r["result"]],
-            "remaining": [{"opponent": r["opponent"], "opponent_record": records[r["opponent"]]}
-                          for r in mine if not r["result"]],
+        "playoff_format": {
+            "teams": s.playoff_team_count,
+            "regular_season_ends_after_week": s.reg_season_count,
+            "playoff_weeks": f"{s.reg_season_count + 1}-{len(weeks)}" if len(weeks) > s.reg_season_count else None,
+            "weeks_per_round": s.playoff_matchup_period_length,
+            "seeding_tiebreaker": s.playoff_seed_tie_rule,
+            "reseed_each_round": s._raw_schedule_settings.get("playoffReseed"),
+            "median_scoring": s.median_scoring,  # an extra W/L each week for beating the league median
         },
+        "standings": [
+            {
+                "seed": t.standing, "team": t.team_name, "mine": t is me, "record": _record(t),
+                "points_for": t.points_for, "points_against": t.points_against,
+                "avg_per_week": round(t.points_for / len(d), 1) if d else 0,
+                "results": "".join(r["result"] for r in d),
+                "weekly_scores": [r["score"] for r in d],
+                "all_play": "-".join(map(str, ap[t.team_name])),
+                "roster_strength": roster_strength(t.roster, slots),
+                "remaining": [r["opponent"] for r in results[t.team_name] if not r["result"]],
+            }
+            for t in league.standings() for d in [decided[t.team_name]]
+        ],
+        "my_results": decided[me.team_name],
+    }
+
+
+@mcp.tool()
+def get_team(name: str) -> dict:
+    """Any team in the league: record, seed, roster_strength (as in get_standings) and roster with injury status,
+    season avg, form_avg (60% last 15 days + 40% season) and long_term value. `name` is the team name."""
+    league = load_league()
+    t = next((t for t in league.teams if t.team_name.strip().lower() == name.strip().lower()), None)
+    if t is None:
+        raise ValueError(f"No team named {name!r}. Teams: {', '.join(t.team_name.strip() for t in league.teams)}")
+    return {
+        "team": t.team_name, "seed": t.standing, "record": _record(t),
+        "roster_strength": roster_strength(t.roster, starter_slots(league)),
+        "roster": [{**_player(p), "form_avg": form_avg(p), "long_term": long_term(p)} for p in _by_avg(t.roster)],
     }
 
 

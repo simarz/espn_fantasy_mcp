@@ -78,6 +78,20 @@ def roster_strength(roster, slots: Sequence[str]) -> float:
     return round(sum(players[i][0] for i in best_lineup(players, slots)), 1)
 
 
+def all_play(weekly_scores: dict[str, list[float]]) -> dict[str, tuple[int, int, int]]:
+    """(wins, losses, ties) per team if it had played every other team every week.
+
+    A record well above its all-play record is luck with opponents, not strength. Only weeks every team has played count.
+    """
+    weeks = min(map(len, weekly_scores.values()), default=0)
+    out = {}
+    for team, scores in weekly_scores.items():
+        others = [s for t, s in weekly_scores.items() if t != team]
+        pairs = [(scores[w], o[w]) for w in range(weeks) for o in others]
+        out[team] = (sum(a > b for a, b in pairs), sum(a < b for a, b in pairs), sum(a == b for a, b in pairs))
+    return out
+
+
 def starts(lines: list[Line], slots: Sequence[str]) -> list[int]:
     """Line index for every game left that starts (one entry per player-game): each day, the best lineup by avg."""
     by_day = defaultdict(list)
