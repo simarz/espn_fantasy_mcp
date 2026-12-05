@@ -12,8 +12,8 @@ from league import (
     adds_left, day_label, days_left, free_agents, game_logs, load_league, my_matchup, my_team, nba_games, starter_slots,
 )
 from logic import (
-    best_swaps, counts, effective_games, form_avg, game_sd, keepers, long_term, playing_per_day, replacement_level, starts,
-    win_probability,
+    best_swaps, counts, effective_games, form_avg, game_sd, keepers, long_term, playing_per_day, replacement_level,
+    roster_strength, starts, win_probability,
 )
 
 Position = Literal["PG", "SG", "SF", "PF", "C", "G", "F"]
@@ -105,6 +105,63 @@ def get_matchup() -> dict:
         "opponent_score": box.away_score if home else box.home_score,
         "days_left": len(days_left(league)),
         "opponent_roster": [_player(p) for p in _by_avg(opp.roster)],
+    }
+
+
+def _results(team) -> list[dict]:
+    """Every matchup on the team's schedule in order; result is W, L, T, or None until decided."""
+    out = []
+    for m in team.schedule:
+        home = m.home_team is team
+        out.append({
+            "opponent": (m.away_team if home else m.home_team).team_name,
+            "score": m.home_final_score if home else m.away_final_score,
+            "opponent_score": m.away_final_score if home else m.home_final_score,
+            "result": {"HOME": "W" if home else "L", "AWAY": "L" if home else "W", "TIE": "T"}.get(m.winner),
+        })
+    return out
+
+
+@mcp.tool()
+def get_standings() -> dict:
+    """League standings and season so far, for season recaps and championship or playoff predictions.
+
+    Per team: seed, record, points for/against, avg points per decided week, W/L/T string and weekly scores in
+    order, and roster_strength (points the best healthy lineup scores by long-term value on a day everyone plays:
+    who is strong now, after trades and injuries that past scores lag). `my_season` lists my decided matchups
+    and the opponents left on my schedule (the first is this week). To predict a champion, weigh avg_per_week
+    against roster_strength, with the top `playoff_teams` seeds making the playoffs.
+    """
+    league = load_league()
+    me = my_team(league)
+    slots = starter_slots(league)
+    s = league.settings
+    standings = []
+    for t in league.standings():
+        decided = [r for r in _results(t) if r["result"]]
+        standings.append({
+            "seed": t.standing, "team": t.team_name, "mine": t is me,
+            "record": f"{t.wins}-{t.losses}-{t.ties}",
+            "points_for": t.points_for, "points_against": t.points_against,
+            "avg_per_week": round(t.points_for / len(decided), 1) if decided else 0,
+            "results": "".join(r["result"] for r in decided),
+            "weekly_scores": [r["score"] for r in decided],
+            "roster_strength": roster_strength(t.roster, slots),
+        })
+    records = {t.team_name: f"{t.wins}-{t.losses}-{t.ties}" for t in league.teams}
+    mine = _results(me)
+    return {
+        "league": s.name,
+        "current_week": league.currentMatchupPeriod,
+        "regular_season_weeks": s.reg_season_count,
+        "playoff_teams": s.playoff_team_count,
+        "median_scoring": s.median_scoring,  # an extra W/L each week for beating the league median
+        "standings": standings,
+        "my_season": {
+            "played": [r for r in mine if r["result"]],
+            "remaining": [{"opponent": r["opponent"], "opponent_record": records[r["opponent"]]}
+                          for r in mine if not r["result"]],
+        },
     }
 
 

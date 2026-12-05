@@ -69,6 +69,15 @@ def best_lineup(players: list[tuple[float, Collection[str]]], slots: Sequence[st
     return sorted(owner.values())
 
 
+def roster_strength(roster, slots: Sequence[str]) -> float:
+    """Points the best healthy lineup scores, by long-term value, on a day everyone plays.
+
+    Says who is strong now, after the trades and injuries that season points lag behind.
+    """
+    players = [(long_term(p), p.eligibleSlots) for p in roster if counts(p)]
+    return round(sum(players[i][0] for i in best_lineup(players, slots)), 1)
+
+
 def starts(lines: list[Line], slots: Sequence[str]) -> list[int]:
     """Line index for every game left that starts (one entry per player-game): each day, the best lineup by avg."""
     by_day = defaultdict(list)

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 from logic import (
     best_lineup, best_swaps, counts, effective_games, form_avg, game_sd, keepers, long_term, playing_per_day,
-    replacement_level, week_points, win_probability,
+    replacement_level, roster_strength, week_points, win_probability,
 )
 
 UT = ("UT",) * 10  # ten slots anyone can fill
@@ -83,6 +83,13 @@ class TestLogic(unittest.TestCase):
         roster = [p(f"star{i}", 40.0) for i in range(6)] + [p("slump", 27.0, 37.0), p("filler", 20.0), p("hold", 18.0)]
         # star0-5: top 6. slump: 37 long-term is above replacement. hold: named. filler: replaceable.
         self.assertEqual(keepers(roster, 26.0, ["hold"]), {f"star{i}" for i in range(6)} | {"slump", "hold"})
+
+    def test_roster_strength_skips_injured_and_fits_slots(self):
+        p = lambda avg, slots, inj="ACTIVE": SimpleNamespace(
+            avg_points=avg, projected_avg_points=0, eligibleSlots=set(slots), injuryStatus=inj, lineupSlot="BE")
+        roster = [p(50.0, ["C"], "OUT"), p(40.0, ["C"]), p(30.0, ["C"]), p(20.0, ["PG"])]
+        # The OUT star doesn't count; one C slot means the 30-pt center sits.
+        self.assertEqual(roster_strength(roster, ["PG", "C"]), 60.0)
 
     def test_replacement_level_ignores_a_few_outliers(self):
         p = lambda avg: SimpleNamespace(avg_points=avg, projected_avg_points=0)

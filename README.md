@@ -25,6 +25,7 @@ Category leagues aren't supported yet.
 | --- | --- |
 | `get_my_roster` | Your players: NBA team, position, slot, injury status, season avg |
 | `get_matchup` | Opponent, both scores, days left, opponent roster |
+| `get_standings` | Standings, every team's record, weekly scores and current roster strength; your results and remaining opponents |
 | `get_week_schedule` | Games left per player (yours, your opponent's, or named players) and NBA games per day |
 | `compare_games_left` | Your games left vs your opponent's after the daily starter slots (by position), by day |
 | `search_free_agents` | Free agents by avg, with games left, % rostered, recent form, waiver status |
