@@ -162,9 +162,10 @@ def get_standings() -> dict:
     me = my_team(league)
     slots = starter_slots(league)
     s = league.settings
-    results = {t.team_name: _results(t)[:s.reg_season_count] for t in league.teams}
-    decided = {n: [r for r in rs if r["result"]] for n, rs in results.items()}
-    ap = all_play({n: [r["score"] for r in rs] for n, rs in decided.items()})
+    # Keyed by team id: two teams can share a name.
+    results = {t.team_id: _results(t)[:s.reg_season_count] for t in league.teams}
+    decided = {i: [r for r in rs if r["result"]] for i, rs in results.items()}
+    ap = all_play({i: [r["score"] for r in rs] for i, rs in decided.items()})
     weeks = s._raw_schedule_settings.get("matchupPeriods", {})  # every matchup week, playoffs included
     return {
         "league": s.name,
@@ -185,13 +186,13 @@ def get_standings() -> dict:
                 "avg_per_week": round(t.points_for / len(d), 1) if d else 0,
                 "results": "".join(r["result"] for r in d),
                 "weekly_scores": [r["score"] for r in d],
-                "all_play": "-".join(map(str, ap[t.team_name])),
+                "all_play": "-".join(map(str, ap[t.team_id])),
                 "roster_strength": roster_strength(t.roster, slots),
-                "remaining": [r["opponent"] for r in results[t.team_name] if not r["result"]],
+                "remaining": [r["opponent"] for r in results[t.team_id] if not r["result"]],
             }
-            for t in league.standings() for d in [decided[t.team_name]]
+            for t in league.standings() for d in [decided[t.team_id]]
         ],
-        "my_results": decided[me.team_name],
+        "my_results": decided[me.team_id],
     }
 
 
