@@ -1,6 +1,6 @@
 [project]
 name = "fantasy-basketball-mcp"
-version = "0.2.1"
+version = "0.2.2"
 description = "Read-only MCP server for ESPN fantasy basketball points leagues"
 requires-python = ">=3.10"
 # Pinned: espn_api wraps ESPN's unofficial API, so upgrades get tested first. Keep in sync with requirements.txt.
