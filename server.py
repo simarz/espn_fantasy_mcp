@@ -1,7 +1,11 @@
 """MCP tool definitions. All ESPN access stays in league.py, schedule math in logic.py."""
+import os
+import re
 from typing import Literal
 
+import uvicorn
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 
 from league import adds_left, day_label, days_left, free_agents, load_league, my_matchup, my_team, nba_games
 from logic import best_swaps, counts, effective_games, form_avg, playing_per_day
@@ -215,5 +219,20 @@ def suggest_streams(max_adds: int | None = None) -> dict:
     }
 
 
+def serve_http(port: int, secret: str) -> None:
+    """Hosted mode: streamable HTTP at /mcp/<secret>. The unguessable path is what keeps strangers out."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{32,}", secret):
+        raise SystemExit("MCP_SECRET must be 32+ URL-safe characters (python -c \"import secrets; print(secrets.token_urlsafe(48))\").")
+    mcp.settings.streamable_http_path = f"/mcp/{secret}"
+    mcp.settings.stateless_http = True  # survives restarts and free-tier sleep without stale sessions
+    # Host-header checks only guard localhost servers; this one is public and gated by the secret path.
+    mcp.settings.transport_security = TransportSecuritySettings(enable_dns_rebinding_protection=False)
+    # access_log off: it would write the secret path into the host's logs.
+    uvicorn.run(mcp.streamable_http_app(), host="0.0.0.0", port=port, access_log=False)
+
+
 if __name__ == "__main__":
-    mcp.run()
+    if os.environ.get("PORT"):  # Render (and most hosts) set PORT
+        serve_http(int(os.environ["PORT"]), os.environ.get("MCP_SECRET", ""))
+    else:
+        mcp.run()  # stdio for Claude Code / Claude Desktop

@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: espn-fantasy-mcp
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      # Secrets: Render asks for these when the Blueprint is created. Never commit them.
+      - key: LEAGUE_ID
+        sync: false
+      - key: TEAM_ID
+        sync: false
+      - key: YEAR
+        sync: false
+      - key: ESPN_S2
+        sync: false
+      - key: SWID
+        sync: false
+      - key: MCP_SECRET
+        sync: false
