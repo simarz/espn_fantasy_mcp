@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/logo.svg" alt="fantasyMCP" width="240"></p>
 
-# ESPN Fantasy Basketball MCP
+# fantasyMCP
 
 Lets Claude read your ESPN fantasy basketball **points** league: roster, matchup, projected score and win probability,
 games left after the daily starter slots, free agents, player lookups and stream suggestions. It's read-only and never changes your roster or lineup.
